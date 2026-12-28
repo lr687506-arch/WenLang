@@ -190,7 +190,7 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
     setReadingSegments(regenerated);
     setSegmentsEditorText(formatSegmentsForEditor(regenerated));
     setSegmentationMode('auto');
-    setSegmentEditorError('O conteúdo foi alterado e a segmentação manual foi reiniciada automaticamente.');
+    setSegmentEditorError(null);
   };
 
   const handleTranslatedContentChange = (nextTranslation: string) => {

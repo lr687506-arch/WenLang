@@ -1197,7 +1197,7 @@ export function ReadingView({
               <span className="underline decoration-dotted decoration-2 underline-offset-4 decoration-emerald-600 dark:decoration-emerald-400 font-medium text-slate-900 dark:text-white">
                 sublinhado pontilhado
               </span>{' '}
-              para notas do autor, ou selecione qualquer palavra/frase para traduzir com DeepL.
+              para notas do autor, ou selecione qualquer palavra/frase para tradução nativa.
             </span>
             {hasFullTranslation && (
               <button

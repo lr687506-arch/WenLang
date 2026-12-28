@@ -78,6 +78,25 @@ function setCachedTranslation(key: string, entry: CachedServerTranslation): void
   serverlessTranslationCache.set(key, entry);
 }
 
+function normalizeTargetLang(code?: string): string | undefined {
+  if (!code || typeof code !== 'string') return undefined;
+  const upper = code.trim().toUpperCase();
+  const aliases: Record<string, string> = {
+    PT: 'PT-BR',
+    'PT-BR': 'PT-BR',
+    'PT-PT': 'PT-PT',
+    EN: 'EN-US',
+    'EN-US': 'EN-US',
+    'EN-GB': 'EN-GB',
+    JP: 'JA',
+    JA: 'JA',
+    CN: 'ZH',
+    ZH: 'ZH',
+  };
+  const normalized = aliases[upper] || upper;
+  return ALLOWED_TARGET_LANGS.has(normalized) ? normalized : undefined;
+}
+
 function normalizeSourceLang(code?: string): string | undefined {
   if (!code || typeof code !== 'string') return undefined;
   const upper = code.trim().toUpperCase().split('-')[0];
@@ -152,7 +171,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     >;
     const rawText = typeof body.text === 'string' ? body.text.trim() : '';
     const rawContext = typeof body.context === 'string' ? body.context.trim() : '';
-    const rawTarget = typeof body.target_lang === 'string' ? body.target_lang.trim().toUpperCase() : '';
+    // The authenticated profile is the source of truth for the translation target.
+    // Do not trust a client-supplied target_lang: older clients may still send EN-US.
     const rawSource = typeof body.source_lang === 'string' ? body.source_lang : undefined;
 
     if (!rawText) {
@@ -164,13 +184,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
 
-    let targetLang = rawTarget;
-    if (targetLang === 'PT') targetLang = 'PT-BR';
-    if (targetLang === 'EN') targetLang = 'EN-US';
+    const { data: profile, error: profileError } = await userSupabase
+      .from('profiles')
+      .select('native_language')
+      .eq('id', userData.user.id)
+      .maybeSingle();
 
-    if (!ALLOWED_TARGET_LANGS.has(targetLang)) {
-      res.status(400).json({
-        error: `Idioma de destino não suportado pelo DeepL: ${rawTarget || '(vazio)'}`,
+    if (profileError) {
+      console.error('Unable to read native language from profile:', profileError.message);
+      res.status(500).json({ error: 'Não foi possível consultar seu idioma nativo. Tente novamente.' });
+      return;
+    }
+
+    if (!profile?.native_language) {
+      res.status(409).json({
+        error: 'Configure seu idioma nativo no perfil antes de solicitar traduções.',
+      });
+      return;
+    }
+
+    const targetLang = normalizeTargetLang(profile.native_language);
+    if (!targetLang) {
+      res.status(422).json({
+        error: 'O idioma nativo salvo no perfil não é compatível com os idiomas de destino do DeepL.',
       });
       return;
     }

@@ -128,6 +128,37 @@ function resolveDeepLEndpoint(apiKey: string): string {
     : 'https://api.deepl.com/v2/translate';
 }
 
+function normalizeTargetLang(code?: string): string | undefined {
+  if (!code || typeof code !== 'string') return undefined;
+  const upper = code.trim().toUpperCase();
+  const aliases: Record<string, string> = {
+    PT: 'PT-BR',
+    'PT-BR': 'PT-BR',
+    'PT-PT': 'PT-PT',
+    EN: 'EN-US',
+    'EN-US': 'EN-US',
+    'EN-GB': 'EN-GB',
+    JP: 'JA',
+    JA: 'JA',
+    CN: 'ZH',
+    ZH: 'ZH',
+  };
+  const normalized = aliases[upper] || upper;
+  return ALLOWED_TARGET_LANGS.has(normalized) ? normalized : undefined;
+}
+
+function getSupabaseServerUserClient(accessToken: string) {
+  const url = normalizeSupabaseUrl(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL);
+  const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
+  if (!url || !anonKey) return null;
+  return createClient(url, anonKey, {
+    global: { headers: { Authorization: `Bearer ${accessToken}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
 function normalizeSourceLang(code?: string): string | undefined {
   if (!code || typeof code !== 'string') return undefined;
   const upper = code.trim().toUpperCase().split('-')[0];
@@ -210,7 +241,8 @@ async function startServer() {
       const body = req.body as Record<string, unknown>;
       const rawText = typeof body?.text === 'string' ? body.text.trim() : '';
       const rawContext = typeof body?.context === 'string' ? body.context.trim() : '';
-      const rawTarget = typeof body?.target_lang === 'string' ? body.target_lang.trim().toUpperCase() : '';
+      // The authenticated profile is authoritative; ignore client-supplied target_lang.
+      // This also protects users on older clients that may still send EN-US.
       const rawSource = typeof body?.source_lang === 'string' ? body.source_lang : undefined;
 
       if (!rawText) {
@@ -222,14 +254,39 @@ async function startServer() {
         return;
       }
 
-      // Normalize legacy short codes to DeepL target codes
-      let targetLang = rawTarget;
-      if (targetLang === 'PT') targetLang = 'PT-BR';
-      if (targetLang === 'EN') targetLang = 'EN-US';
+      const userSupabase = getSupabaseServerUserClient(token);
+      if (!userSupabase) {
+        res.status(503).json({
+          error: 'Configuração do Supabase ausente no servidor para consultar seu perfil.',
+        });
+        return;
+      }
 
-      if (!ALLOWED_TARGET_LANGS.has(targetLang)) {
-        res.status(400).json({
-          error: `Idioma de destino não suportado pelo DeepL: ${rawTarget || '(vazio)'}`,
+      const { data: profile, error: profileError } = await userSupabase
+        .from('profiles')
+        .select('native_language')
+        .eq('id', userData.user.id)
+        .maybeSingle();
+
+      if (profileError) {
+        console.error('Unable to read native language from profile:', profileError.message);
+        res.status(500).json({
+          error: 'Não foi possível consultar seu idioma nativo. Tente novamente.',
+        });
+        return;
+      }
+
+      if (!profile?.native_language) {
+        res.status(409).json({
+          error: 'Configure seu idioma nativo no perfil antes de solicitar traduções.',
+        });
+        return;
+      }
+
+      const targetLang = normalizeTargetLang(profile.native_language);
+      if (!targetLang) {
+        res.status(422).json({
+          error: 'O idioma nativo salvo no perfil não é compatível com os idiomas de destino do DeepL.',
         });
         return;
       }

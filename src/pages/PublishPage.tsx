@@ -194,7 +194,7 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
       return;
     }
 
-    const regenerated = createAutoReadingSegments(nextContent, translatedContent);
+    const regenerated = preserveSegmentTranslations(createAutoReadingSegments(nextContent, translatedContent), readingSegments);
     setReadingSegments(regenerated);
     setSegmentsEditorText(formatSegmentsForEditor(regenerated));
     setSegmentationMode('auto');

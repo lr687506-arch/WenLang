@@ -118,6 +118,10 @@ export interface SavedVocabulary {
   context_sentence: string | null;
   source: 'author' | 'deepl';
   created_at: string;
+  fsrs_card: Record<string, unknown> | null;
+  fsrs_review_log: Record<string, unknown>[];
+  due_at: string | null;
+  last_review_at: string | null;
   text?: {
     id: string;
     title: string;

@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { useAuth } from '../context/AuthContext';
 import type { SavedVocabulary } from '../types/database';
+import { createEmptyCard, fsrs, Rating } from 'ts-fsrs';
 import {
   BookMarked,
   Languages,
@@ -14,6 +15,30 @@ import {
   ExternalLink,
   Search,
 } from 'lucide-react';
+
+const fsrsScheduler = fsrs();
+
+function restoreFsrsCard(value: Record<string, unknown>): ReturnType<typeof createEmptyCard> {
+  return {
+    ...value,
+    due: new Date(String(value.due)),
+    last_review: value.last_review ? new Date(String(value.last_review)) : undefined,
+  } as ReturnType<typeof createEmptyCard>;
+}
+
+function formatInterval(due: Date): string {
+  const milliseconds = Math.max(0, due.getTime() - Date.now());
+  const minutes = Math.max(1, Math.round(milliseconds / 60000));
+  if (minutes < 60) return minutes + ' min';
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return hours + ' h';
+  const days = Math.max(1, Math.round(hours / 24));
+  return days + ' d';
+}
+
+function formatReviewDate(value: string): string {
+  return new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+}
 
 interface SavedVocabularyPageProps {
   onOpenText: (textId: string) => void;
@@ -33,6 +58,7 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
   // Flashcard deck state
   const [cardIndex, setCardIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [ratingSaving, setRatingSaving] = useState(false);
 
   const fetchVocabulary = useCallback(async () => {
     if (!user) return;
@@ -83,18 +109,66 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
     });
   }, [items, sourceFilter, search]);
 
+  const dueItems = useMemo(() => {
+    const now = Date.now();
+    return filteredItems
+      .filter((item) => !item.due_at || new Date(item.due_at).getTime() <= now)
+      .sort((a, b) => (a.due_at ? new Date(a.due_at).getTime() : 0) - (b.due_at ? new Date(b.due_at).getTime() : 0));
+  }, [filteredItems]);
+
+  const nextScheduledCard = useMemo(
+    () => filteredItems.filter((item) => item.due_at).sort((a, b) => new Date(a.due_at as string).getTime() - new Date(b.due_at as string).getTime())[0] ?? null,
+    [filteredItems]
+  );
+
   useEffect(() => {
-    if (cardIndex >= filteredItems.length) {
+    if (cardIndex >= dueItems.length) {
       setCardIndex(0);
       setFlipped(false);
     }
-  }, [filteredItems.length, cardIndex]);
+  }, [dueItems.length, cardIndex]);
 
   const handleDelete = async (id: string) => {
     const { error: delErr } = await supabase.from('saved_vocabulary').delete().eq('id', id);
     if (!delErr) {
       setItems((prev) => prev.filter((item) => item.id !== id));
       setFlipped(false);
+    }
+  };
+
+  const handleRate = async (rating: number) => {
+    if (!currentCard || !user || ratingSaving) return;
+    setRatingSaving(true);
+    setError(null);
+    const now = new Date();
+    const card = currentCard.fsrs_card ? restoreFsrsCard(currentCard.fsrs_card) : createEmptyCard(new Date(currentCard.created_at));
+    try {
+      const { card: nextCard, log } = fsrsScheduler.next(card, now, rating as Rating);
+      const reviewLog = [...(currentCard.fsrs_review_log ?? []), log];
+      const dueAt = nextCard.due.toISOString();
+      const { error: updateError } = await supabase.from('saved_vocabulary').update({
+        fsrs_card: nextCard,
+        fsrs_review_log: reviewLog,
+        due_at: dueAt,
+        last_review_at: now.toISOString(),
+      }).eq('id', currentCard.id).eq('user_id', user.id);
+      if (updateError) {
+        setError(updateError.message);
+        return;
+      }
+      setItems((previous) => previous.map((item) => item.id === currentCard.id ? {
+        ...item,
+        fsrs_card: nextCard as unknown as Record<string, unknown>,
+        fsrs_review_log: reviewLog as unknown as Record<string, unknown>[],
+        due_at: dueAt,
+        last_review_at: now.toISOString(),
+      } : item));
+      setCardIndex(0);
+      setFlipped(false);
+    } catch (reviewError) {
+      setError(reviewError instanceof Error ? reviewError.message : 'Não foi possível atualizar o agendamento deste cartão.');
+    } finally {
+      setRatingSaving(false);
     }
   };
 
@@ -112,7 +186,12 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
     setFlipped(false);
   };
 
-  const currentCard = filteredItems[cardIndex];
+  const currentCard = dueItems[cardIndex];
+  const schedulingOptions = useMemo(() => {
+    if (!currentCard) return null;
+    const card = currentCard.fsrs_card ? restoreFsrsCard(currentCard.fsrs_card) : createEmptyCard(new Date(currentCard.created_at));
+    return fsrsScheduler.repeat(card, new Date());
+  }, [currentCard]);
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 pb-28 md:pb-16">
@@ -189,7 +268,7 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
                   : 'bg-slate-100 dark:bg-[#131926] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              {src === 'all' ? 'Todas as fontes' : src === 'author' ? 'Nota do Autor' : 'DeepL'}
+              {src === 'all' ? 'Todas as fontes' : src === 'author' ? 'Nota do Autor' : 'Tradução nativa'}
             </button>
           ))}
         </div>
@@ -213,7 +292,7 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
           </h2>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
             {items.length === 0
-              ? 'Abra um texto na biblioteca, clique em uma anotação do autor ou selecione qualquer frase para traduzir e clique em "Salvar no Vocabulário".'
+              ? 'Abra um texto na biblioteca, clique em uma anotação do autor ou selecione qualquer frase para tradução nativa e clique em "Salvar no Vocabulário".'
               : 'Limpe a busca ou altere o filtro de fonte para ver seus cartões.'}
           </p>
           {items.length === 0 && (
@@ -225,6 +304,15 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
               Explorar textos
             </button>
           )}
+        </div>
+      ) : mode === 'flashcards' && dueItems.length === 0 ? (
+        <div className="my-6 p-10 rounded-2xl bg-white dark:bg-[#131926] border border-slate-200 dark:border-slate-800 text-center max-w-xl mx-auto">
+          <h2 className="font-display text-2xl font-semibold text-slate-900 dark:text-slate-50">Você está em dia!</h2>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+            Não há cartões pendentes para revisar agora.
+            {nextScheduledCard?.due_at ? ' Próxima revisão: ' + formatReviewDate(nextScheduledCard.due_at) + '.' : ' Seus cartões aparecerão aqui quando houver revisões agendadas.'}
+          </p>
+          <button type="button" onClick={() => setMode('list')} className="mt-5 px-5 py-2.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold transition-colors min-h-[44px]">Ver vocabulário completo</button>
         </div>
       ) : mode === 'flashcards' && currentCard ? (
         <div className="max-w-2xl mx-auto mt-4">
@@ -250,12 +338,12 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
                 ) : (
                   <>
                     <Languages className="w-3.5 h-3.5" />
-                    <span>Tradução DeepL</span>
+                    <span>Tradução nativa</span>
                   </>
                 )}
               </span>
               <span className="font-mono text-slate-400 tabular-nums">
-                {cardIndex + 1} / {filteredItems.length}
+                {cardIndex + 1} / {dueItems.length}
               </span>
             </div>
 
@@ -297,13 +385,30 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
             </div>
           </button>
 
+          {flipped && schedulingOptions && (
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[
+                { rating: Rating.Easy, label: 'Fácil', color: 'border-emerald-200 text-emerald-700 dark:border-emerald-900 dark:text-emerald-300' },
+                { rating: Rating.Good, label: 'Bom', color: 'border-sky-200 text-sky-700 dark:border-sky-900 dark:text-sky-300' },
+                { rating: Rating.Hard, label: 'Difícil', color: 'border-orange-200 text-orange-700 dark:border-orange-900 dark:text-orange-300' },
+                { rating: Rating.Again, label: 'De novo', color: 'border-red-200 text-red-700 dark:border-red-900 dark:text-red-300' },
+              ].map((option) => (
+                <button key={option.rating} type="button" disabled={ratingSaving} onClick={() => handleRate(option.rating)}
+                  className={'min-h-[56px] px-3 py-2 rounded-lg border bg-white dark:bg-[#131926] text-xs font-semibold flex flex-col items-center justify-center gap-1 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 ' + option.color}>
+                  <span>{option.label}</span>
+                  <span className="font-mono text-[11px] opacity-75">{formatInterval(schedulingOptions[option.rating].card.due)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Deck Controls */}
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  setCardIndex((i) => (i === 0 ? filteredItems.length - 1 : i - 1));
+                  setCardIndex((i) => (i === 0 ? dueItems.length - 1 : i - 1));
                   setFlipped(false);
                 }}
                 className="inline-flex items-center gap-1 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131926] text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700 min-h-[40px]"
@@ -314,7 +419,7 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
               <button
                 type="button"
                 onClick={() => {
-                  setCardIndex((i) => (i + 1) % filteredItems.length);
+                  setCardIndex((i) => (i + 1) % dueItems.length);
                   setFlipped(false);
                 }}
                 className="inline-flex items-center gap-1 px-4 py-2 text-xs font-semibold rounded-lg bg-orange-600 hover:bg-orange-700 text-white min-h-[40px]"
@@ -370,7 +475,7 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
                         : 'text-sky-700 dark:text-sky-400'
                     }`}
                   >
-                    {item.source === 'author' ? 'Nota do Autor' : 'Tradução DeepL'}
+                    {item.source === 'author' ? 'Nota do Autor' : 'Tradução nativa'}
                   </span>
                   {item.text?.title && (
                     <>
@@ -402,6 +507,9 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
                   <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 italic line-clamp-2">
                     “{item.context_sentence}”
                   </p>
+                )}
+                {item.due_at && (
+                  <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">Próxima revisão: {formatReviewDate(item.due_at)}</p>
                 )}
               </div>
 

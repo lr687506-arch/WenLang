@@ -255,7 +255,7 @@ export function ProfilePage({ theme, onToggleTheme, onOpenText, onEditText }: Pr
               htmlFor="prof-native"
               className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
             >
-              Idioma Nativo (destino automático das traduções DeepL)
+              Idioma Nativo
             </label>
             <select
               id="prof-native"

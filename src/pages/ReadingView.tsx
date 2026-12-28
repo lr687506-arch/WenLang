@@ -967,7 +967,7 @@ export function ReadingView({
               }`}
             >
               <BookMarked className="w-3.5 h-3.5" />
-              <span>{isSegmentedReading ? 'Leitura por partes' : 'Ler por partes'}</span>
+              <span>{isSegmentedReading ? 'Voltar ao texto completo' : 'Ler por partes'}</span>
             </button>
 
             {hasFullTranslation && (
@@ -1335,6 +1335,7 @@ export function ReadingView({
             {isSegmentedReading && activeReadingSegment ? (
               <div
                 className="space-y-5"
+                style={{ touchAction: "pan-y" }}
                 onTouchStart={handleSegmentTouchStart}
                 onTouchEnd={handleSegmentTouchEnd}
               >
@@ -1391,7 +1392,7 @@ export function ReadingView({
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131926] text-sm font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40">
                     <ArrowLeft className="w-4 h-4" /> Anterior
                   </button>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">Deslize para avançar</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">Deslize para os lados</span>
                   <button type="button" onClick={() => moveReadingSegment(1)} disabled={segmentIndex >= readingSegments.length - 1}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold disabled:opacity-40">
                     Próxima <ArrowLeft className="w-4 h-4 rotate-180" />

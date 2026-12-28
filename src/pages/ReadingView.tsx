@@ -505,9 +505,15 @@ export function ReadingView({
 
   const readingSegments = useMemo<ReadingSegment[]>(() => {
     if (!textItem?.content) return [];
+    const translation = textItem.translated_content || fallbackTranslation?.content || '';
+    const generated = createAutoReadingSegments(textItem.content, translation);
     const stored = Array.isArray(textItem.reading_segments) ? textItem.reading_segments : [];
-    return stored.length ? stored : createAutoReadingSegments(textItem.content, textItem.translated_content || '');
-  }, [textItem?.content, textItem?.reading_segments, textItem?.translated_content]);
+    if (!stored.length) return generated;
+    return stored.map((segment, index) => ({
+      ...segment,
+      translated_text: segment.translated_text || generated[index]?.translated_text || '',
+    }));
+  }, [textItem?.content, textItem?.reading_segments, textItem?.translated_content, fallbackTranslation?.content]);
 
   const activeReadingSegment = readingSegments[segmentIndex] || null;
 

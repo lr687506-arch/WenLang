@@ -83,7 +83,7 @@ export function parseManualReadingSegments(
   const normalize = (value: string) => value.replace(/\s+/gu, ' ').trim();
   if (!lines.length || normalize(lines.join(' ')) !== normalize(content)) return null;
 
-  const previousTranslations = new Map(previousSegments.map((segment) => [segment.original_text, segment.translated_text]));
+  const previousTranslations = new Map(previousSegments.map((segment) => [segment.original_text, segment.translated_text] as const));
   const result: ReadingSegment[] = [];
   let cursor = 0;
   let position = 0;

@@ -222,7 +222,7 @@ export function ReadingView({
   const [showFullTranslation, setShowFullTranslation] = useState(false);
   const [isSegmentedReading, setIsSegmentedReading] = useState(false);
   const [segmentIndex, setSegmentIndex] = useState(0);
-  const touchStartXRef = useRef<number | null>(null);
+  const touchStartXRef = useRef<{ x: number; y: number } | null>(null);
 
   // Audio player state
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -520,17 +520,19 @@ export function ReadingView({
   }, [readingSegments.length]);
 
   const handleSegmentTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
-    touchStartXRef.current = event.changedTouches[0]?.clientX ?? null;
+    const touch = event.changedTouches[0];
+    touchStartXRef.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
   };
 
   const handleSegmentTouchEnd = (event: React.TouchEvent<HTMLDivElement>) => {
-    const startX = touchStartXRef.current;
+    const start = touchStartXRef.current;
     touchStartXRef.current = null;
-    const endX = event.changedTouches[0]?.clientX;
-    if (startX === null || endX === undefined) return;
-    const distance = endX - startX;
-    if (Math.abs(distance) < 55) return;
-    moveReadingSegment(distance < 0 ? 1 : -1);
+    const touch = event.changedTouches[0];
+    if (!start || !touch) return;
+    const deltaX = touch.clientX - start.x;
+    const deltaY = touch.clientY - start.y;
+    if (Math.abs(deltaX) < 55 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) return;
+    moveReadingSegment(deltaX < 0 ? 1 : -1);
   };
 
   useEffect(() => {
@@ -1328,7 +1330,7 @@ export function ReadingView({
               <div
                 className="space-y-5"
                 onTouchStart={handleSegmentTouchStart}
-                onTouchEnd={(event) => { handleSegmentTouchEnd(event); handleTextSelection(); }}
+                onTouchEnd={handleSegmentTouchEnd}
               >
                 <div className="flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
                   <span className="font-semibold uppercase tracking-wide">Leitura por partes</span>

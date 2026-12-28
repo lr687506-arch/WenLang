@@ -7,6 +7,7 @@ import {
 } from '../services/textMetadataCodec';
 import { useAuth } from '../context/AuthContext';
 import type { TextItem, AuthorAnnotation, Exam, AuthorSummary, ReadingStatus } from '../types/database';
+import { createAutoReadingSegments, type ReadingSegment } from '../services/readingSegments';
 import {
   getLanguageLabel,
   getLevelColorMeta,
@@ -219,6 +220,9 @@ export function ReadingView({
   const [fontSizeIdx, setFontSizeIdx] = useState(1);
   const [useSerifBody, setUseSerifBody] = useState(true);
   const [showFullTranslation, setShowFullTranslation] = useState(false);
+  const [isSegmentedReading, setIsSegmentedReading] = useState(false);
+  const [segmentIndex, setSegmentIndex] = useState(0);
+  const touchStartXRef = useRef<number | null>(null);
 
   // Audio player state
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -498,6 +502,48 @@ export function ReadingView({
     });
     return result;
   }, [textItem?.content, annotations]);
+
+  const readingSegments = useMemo<ReadingSegment[]>(() => {
+    if (!textItem?.content) return [];
+    const stored = Array.isArray(textItem.reading_segments) ? textItem.reading_segments : [];
+    return stored.length ? stored : createAutoReadingSegments(textItem.content, textItem.translated_content || '');
+  }, [textItem?.content, textItem?.reading_segments, textItem?.translated_content]);
+
+  const activeReadingSegment = readingSegments[segmentIndex] || null;
+
+  useEffect(() => {
+    setSegmentIndex(0);
+  }, [textId]);
+
+  const moveReadingSegment = useCallback((direction: -1 | 1) => {
+    setSegmentIndex((current) => Math.max(0, Math.min(readingSegments.length - 1, current + direction)));
+  }, [readingSegments.length]);
+
+  const handleSegmentTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    touchStartXRef.current = event.changedTouches[0]?.clientX ?? null;
+  };
+
+  const handleSegmentTouchEnd = (event: React.TouchEvent<HTMLDivElement>) => {
+    const startX = touchStartXRef.current;
+    touchStartXRef.current = null;
+    const endX = event.changedTouches[0]?.clientX;
+    if (startX === null || endX === undefined) return;
+    const distance = endX - startX;
+    if (Math.abs(distance) < 55) return;
+    moveReadingSegment(distance < 0 ? 1 : -1);
+  };
+
+  useEffect(() => {
+    if (!isSegmentedReading) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (event.key === 'ArrowRight') { event.preventDefault(); moveReadingSegment(1); }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); moveReadingSegment(-1); }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSegmentedReading, moveReadingSegment]);
 
   // Determine active synced paragraph if audio_timestamps exist
   const activeParagraphIndex = useMemo(() => {
@@ -902,6 +948,20 @@ export function ReadingView({
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
+            <button
+              type="button"
+              aria-pressed={isSegmentedReading}
+              onClick={() => { setIsSegmentedReading((value) => !value); setSegmentIndex(0); }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                isSegmentedReading
+                  ? 'bg-orange-50 dark:bg-orange-950/60 border-orange-300 dark:border-orange-700 text-orange-800 dark:text-orange-300'
+                  : 'bg-white dark:bg-[#131926] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-orange-500'
+              }`}
+            >
+              <BookMarked className="w-3.5 h-3.5" />
+              <span>{isSegmentedReading ? 'Leitura por partes' : 'Ler por partes'}</span>
+            </button>
+
             {hasFullTranslation && (
               <button
                 type="button"
@@ -1264,6 +1324,74 @@ export function ReadingView({
               FONT_SIZES[fontSizeIdx].className
             } ${useSerifBody ? 'font-display tracking-[0.005em]' : 'font-sans'}`}
           >
+            {isSegmentedReading && activeReadingSegment ? (
+              <div
+                className="space-y-5"
+                onTouchStart={handleSegmentTouchStart}
+                onTouchEnd={(event) => { handleSegmentTouchEnd(event); handleTextSelection(); }}
+              >
+                <div className="flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-semibold uppercase tracking-wide">Leitura por partes</span>
+                  <span className="font-mono tabular-nums">{segmentIndex + 1} / {readingSegments.length}</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div className="h-full rounded-full bg-orange-500 transition-all" style={{ width: `${((segmentIndex + 1) / readingSegments.length) * 100}%` }} />
+                </div>
+                <div className="min-h-[220px] flex flex-col justify-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131926] px-5 py-8 sm:px-8">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-orange-700 dark:text-orange-400 mb-4">
+                    Parte {segmentIndex + 1}
+                  </p>
+                  <p>
+                    {buildParagraphSegments(activeReadingSegment.original_text, activeReadingSegment.start_index, annotations).map((seg, sIdx) => {
+                      if (seg.annotation) {
+                        const annLevelMeta = getLevelColorMeta(seg.annotation.difficulty_level || primaryTextLevel);
+                        return (
+                          <button key={sIdx} type="button" onClick={(event) => handleAnnotationClick(event, seg)}
+                            className={`inline font-inherit text-inherit underline decoration-dotted decoration-2 underline-offset-4 rounded-xs px-0.5 -mx-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${annLevelMeta.underline}`}>
+                            {seg.text}
+                          </button>
+                        );
+                      }
+                      const tokens = seg.text.split(/(\s+)/);
+                      let runningOffset = seg.startIndex;
+                      return (
+                        <React.Fragment key={sIdx}>
+                          {tokens.map((token, tokenIndex) => {
+                            const tokenStart = runningOffset;
+                            runningOffset += token.length;
+                            if (!token || /^\s+$/.test(token)) return <React.Fragment key={tokenIndex}>{token}</React.Fragment>;
+                            return (
+                              <span key={tokenIndex} onClick={(event) => handleWordClick(event, token, tokenStart)}
+                                className={`hover:bg-orange-500/10 dark:hover:bg-orange-400/15 rounded-xs cursor-pointer transition-colors ${wordTimestamps.some((entry) => entry.startIndex === tokenStart && entry.endIndex === tokenStart + token.length && entry.wordIndex === activeWordIndex) ? 'bg-orange-200/80 dark:bg-orange-900/60 underline decoration-orange-500' : ''}`}>
+                                {token}
+                              </span>
+                            );
+                          })}
+                        </React.Fragment>
+                      );
+                    })}
+                  </p>
+                  {activeReadingSegment.translated_text?.trim() && (
+                    <div className="mt-7 pt-5 border-t border-sky-100 dark:border-sky-900/60">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 mb-2">Tradução da frase</p>
+                      <p className="text-slate-700 dark:text-slate-200 text-base leading-relaxed font-sans">{activeReadingSegment.translated_text}</p>
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <button type="button" onClick={() => moveReadingSegment(-1)} disabled={segmentIndex === 0}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131926] text-sm font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40">
+                    <ArrowLeft className="w-4 h-4" /> Anterior
+                  </button>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">Deslize para avançar</span>
+                  <button type="button" onClick={() => moveReadingSegment(1)} disabled={segmentIndex >= readingSegments.length - 1}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold disabled:opacity-40">
+                    Próxima <ArrowLeft className="w-4 h-4 rotate-180" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+            <>
             {paragraphs.map((p) => {
               const isSynced = activeParagraphIndex === p.index;
               return (
@@ -1319,6 +1447,8 @@ export function ReadingView({
                 </p>
               );
             })}
+            </>
+            )}
           </div>
 
           {/* Exam Callout Footer */}

@@ -31,6 +31,8 @@ export interface TextItem {
   translated_title?: string | null;
   translated_content?: string | null;
   translation_language?: string | null;
+  reading_segments?: import('../services/readingSegments').ReadingSegment[] | null;
+  reading_segmentation_mode?: 'auto' | 'manual';
   language: string;
   difficulty_level: string;
   cover_image_url: string | null;

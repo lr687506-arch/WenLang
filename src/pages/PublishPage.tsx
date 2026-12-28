@@ -13,6 +13,7 @@ import {
   splitAnnotationsAndMetadata,
 } from '../services/textMetadataCodec';
 import { useAuth } from '../context/AuthContext';
+import { createAutoReadingSegments, formatSegmentsForEditor, parseManualReadingSegments, type ReadingSegment } from '../services/readingSegments';
 import {
   NATIVE_LANGUAGE_OPTIONS,
   CURATED_EDITORIAL_COVERS,
@@ -62,6 +63,14 @@ interface DraftQuestion {
   explanation: string;
 }
 
+function preserveSegmentTranslations(nextSegments: ReadingSegment[], previousSegments: ReadingSegment[]): ReadingSegment[] {
+  const translations = new Map(previousSegments.map((segment) => [segment.original_text, segment.translated_text] as const));
+  return nextSegments.map((segment) => ({
+    ...segment,
+    translated_text: translations.get(segment.original_text)?.trim() ? translations.get(segment.original_text)! : segment.translated_text,
+  }));
+}
+
 export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: PublishPageProps) {
   const { user, profile } = useAuth();
   const contentRef = useRef<HTMLTextAreaElement | null>(null);
@@ -79,6 +88,10 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
   const [content, setContent] = useState('');
   const [translatedTitle, setTranslatedTitle] = useState('');
   const [translatedContent, setTranslatedContent] = useState('');
+  const [readingSegments, setReadingSegments] = useState<ReadingSegment[]>([]);
+  const [segmentationMode, setSegmentationMode] = useState<'auto' | 'manual'>('auto');
+  const [segmentsEditorText, setSegmentsEditorText] = useState('');
+  const [segmentEditorError, setSegmentEditorError] = useState<string | null>(null);
   const [isPublic, setIsPublic] = useState(true);
   const [existingCoverUrl, setExistingCoverUrl] = useState<string | null>(null);
   const [existingAudioUrl, setExistingAudioUrl] = useState<string | null>(null);
@@ -140,7 +153,13 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
       const levels = (row.difficulty_level || '').split(',').map((v: string) => v.trim()).filter(Boolean);
       setSelectedLevels(levels.length ? levels : [getLevelsForLanguage(row.language || 'ES').levels[0]]);
       setTranslatedTitle(row.translated_title || metadata.fallbackTranslation?.title || '');
-      setTranslatedContent(row.translated_content || metadata.fallbackTranslation?.content || '');
+      const draftTranslatedContent = row.translated_content || metadata.fallbackTranslation?.content || '';
+      setTranslatedContent(draftTranslatedContent);
+      const savedSegments = Array.isArray(row.reading_segments) ? row.reading_segments as ReadingSegment[] : [];
+      const draftSegments = savedSegments.length ? savedSegments : createAutoReadingSegments(row.content || '', draftTranslatedContent);
+      setReadingSegments(draftSegments);
+      setSegmentationMode(row.reading_segmentation_mode === 'manual' ? 'manual' : 'auto');
+      setSegmentsEditorText(formatSegmentsForEditor(draftSegments));
       setIsPublic(Boolean(row.is_public));
       setExistingCoverUrl(row.cover_image_url || null); setExistingAudioUrl(row.audio_url || null);
       setCoverUrl(row.cover_image_url || '');
@@ -157,6 +176,66 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
   }, [textId, user?.id]);
   const levelConfig = getLevelsForLanguage(language);
   const formattedDifficulty = formatDifficultyLevels(selectedLevels, language);
+
+  const handleContentChange = (nextContent: string) => {
+    setContent(nextContent);
+    if (segmentationMode === 'auto') {
+      const nextSegments = preserveSegmentTranslations(createAutoReadingSegments(nextContent, translatedContent), readingSegments);
+      setReadingSegments(nextSegments);
+      setSegmentsEditorText(formatSegmentsForEditor(nextSegments));
+      setSegmentEditorError(null);
+      return;
+    }
+
+    const adjusted = parseManualReadingSegments(nextContent, segmentsEditorText, readingSegments);
+    if (adjusted) {
+      setReadingSegments(adjusted);
+      setSegmentEditorError(null);
+      return;
+    }
+
+    const regenerated = preserveSegmentTranslations(createAutoReadingSegments(nextContent, translatedContent), readingSegments);
+    setReadingSegments(regenerated);
+    setSegmentsEditorText(formatSegmentsForEditor(regenerated));
+    setSegmentationMode('auto');
+    setSegmentEditorError(null);
+  };
+
+  const handleTranslatedContentChange = (nextTranslation: string) => {
+    setTranslatedContent(nextTranslation);
+    if (segmentationMode === 'auto') {
+      const nextSegments = preserveSegmentTranslations(createAutoReadingSegments(content, nextTranslation), readingSegments);
+      setReadingSegments(nextSegments);
+      setSegmentsEditorText(formatSegmentsForEditor(nextSegments));
+    }
+  };
+
+  const handleSegmentationModeChange = (mode: 'auto' | 'manual') => {
+    setSegmentationMode(mode);
+    if (mode === 'auto') {
+      const nextSegments = preserveSegmentTranslations(createAutoReadingSegments(content, translatedContent), readingSegments);
+      setReadingSegments(nextSegments);
+      setSegmentsEditorText(formatSegmentsForEditor(nextSegments));
+      setSegmentEditorError(null);
+    } else {
+      setSegmentsEditorText(formatSegmentsForEditor(readingSegments.length ? readingSegments : createAutoReadingSegments(content, translatedContent)));
+    }
+  };
+
+  const handleSegmentsEditorChange = (value: string) => {
+    setSegmentsEditorText(value);
+    const parsed = parseManualReadingSegments(content, value, readingSegments);
+    if (!parsed) {
+      setSegmentEditorError('Mantenha todas as palavras do texto original. Use quebras de linha para definir onde cada parte começa.');
+      return;
+    }
+    setReadingSegments(parsed);
+    setSegmentEditorError(null);
+  };
+
+  const handleSegmentTranslationChange = (id: string, value: string) => {
+    setReadingSegments((previous) => previous.map((segment) => segment.id === id ? { ...segment, translated_text: value } : segment));
+  };
 
   const handleLanguageChange = (nextLang: string) => {
     setLanguage(nextLang);
@@ -285,6 +364,10 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
       setError('Preencha o título e o conteúdo do texto.');
       return;
     }
+    if (segmentEditorError) {
+      setError('Revise a segmentação do texto antes de publicar.');
+      return;
+    }
 
     // Validate exam questions if enabled
     const validQuestions = includeExam
@@ -345,6 +428,8 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
         cover_image_url: finalCoverUrl,
         audio_url: finalAudioUrl,
         is_public: isPublic,
+        reading_segments: readingSegments.map((segment, position) => ({ ...segment, position })),
+        reading_segmentation_mode: segmentationMode,
       };
 
       const isMissingColumnErr = (err: { code?: string; message?: string } | null) =>
@@ -741,10 +826,72 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
               required
               rows={9}
               value={content}
-              onChange={(e) => setContent(e.target.value)}
+              onChange={(e) => handleContentChange(e.target.value)}
               placeholder="Cole ou escreva o texto completo aqui. Separe os parágrafos com uma linha em branco..."
               className="w-full p-4 rounded-xl bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-700 text-sm sm:text-base text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-orange-600"
             />
+          </div>
+
+          {/* Sentence-level reading segmentation */}
+          <div className="pt-5 border-t border-slate-100 dark:border-slate-800 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Leitura segmentada</h3>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  O WenLang separa o texto em frases automaticamente. Se quiser, ajuste os limites manualmente usando quebras de linha.
+                </p>
+              </div>
+              <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B0F17] p-1">
+                <button type="button" onClick={() => handleSegmentationModeChange('auto')}
+                  aria-pressed={segmentationMode === 'auto'}
+                  className={`px-3 py-2 rounded-md text-xs font-semibold transition-colors ${segmentationMode === 'auto' ? 'bg-white dark:bg-slate-800 text-orange-700 dark:text-orange-300 shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}>
+                  Automática
+                </button>
+                <button type="button" onClick={() => handleSegmentationModeChange('manual')}
+                  aria-pressed={segmentationMode === 'manual'}
+                  className={`px-3 py-2 rounded-md text-xs font-semibold transition-colors ${segmentationMode === 'manual' ? 'bg-white dark:bg-slate-800 text-orange-700 dark:text-orange-300 shadow-sm' : 'text-slate-600 dark:text-slate-400'}`}>
+                  Manual
+                </button>
+              </div>
+            </div>
+            {segmentationMode === 'manual' && (
+              <div>
+                <label htmlFor="pub-reading-segments" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Uma parte por linha
+                </label>
+                <textarea id="pub-reading-segments" rows={7} value={segmentsEditorText}
+                  onChange={(event) => handleSegmentsEditorChange(event.target.value)}
+                  className="w-full p-3 rounded-xl bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-orange-600"
+                  placeholder="Cada linha será uma etapa de leitura. Deixe uma linha em branco para separar parágrafos." />
+                {segmentEditorError && <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">{segmentEditorError}</p>}
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">Tradução de cada parte (opcional)</p>
+              <span className="text-[11px] text-slate-500 tabular-nums">{readingSegments.length} partes</span>
+            </div>
+            {readingSegments.length > 0 ? (
+              <div className="max-h-[440px] overflow-y-auto space-y-3 pr-1">
+                {readingSegments.map((segment, index) => (
+                  <div key={segment.id} className="rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+                    <div className="flex items-start gap-2">
+                      <span className="shrink-0 mt-0.5 text-[11px] font-mono text-slate-400">{String(index + 1).padStart(2, '0')}</span>
+                      <p className="text-sm leading-relaxed text-slate-800 dark:text-slate-200">{segment.original_text}</p>
+                    </div>
+                    <input type="text" value={segment.translated_text}
+                      onChange={(event) => handleSegmentTranslationChange(segment.id, event.target.value)}
+                      placeholder="Tradução desta frase..."
+                      aria-label={`Tradução da parte ${index + 1}`}
+                      className="mt-2 w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-sky-500" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-slate-400">Adicione o conteúdo do texto para gerar as partes de leitura.</p>
+            )}
+            {segmentationMode === 'auto' && readingSegments.length > 0 && !readingSegments.some((segment) => segment.translated_text.trim()) && translatedContent.trim() && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-400">A tradução completa não pôde ser alinhada frase por frase automaticamente. Você pode preencher as traduções individuais acima.</p>
+            )}
           </div>
 
           {/* Audio Upload -> Supabase Storage wenlang-audios */}
@@ -891,7 +1038,7 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
               id="pub-translated-content"
               rows={7}
               value={translatedContent}
-              onChange={(e) => setTranslatedContent(e.target.value)}
+              onChange={(e) => handleTranslatedContentChange(e.target.value)}
               placeholder="Cole ou escreva aqui a tradução completa do texto principal, mantendo a divisão de parágrafos..."
               className="w-full p-4 rounded-xl bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-700 text-sm sm:text-base text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-sky-600"
             />

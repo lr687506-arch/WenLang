@@ -180,6 +180,8 @@ CREATE TABLE IF NOT EXISTS public.texts (
   cover_image_url text,
   audio_url text,
   audio_timestamps jsonb,
+  reading_segments jsonb NOT NULL DEFAULT '[]'::jsonb,
+  reading_segmentation_mode text NOT NULL DEFAULT 'auto',
   is_public boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -187,6 +189,11 @@ CREATE TABLE IF NOT EXISTS public.texts (
 ALTER TABLE public.texts ADD COLUMN IF NOT EXISTS translated_title text;
 ALTER TABLE public.texts ADD COLUMN IF NOT EXISTS translated_content text;
 ALTER TABLE public.texts ADD COLUMN IF NOT EXISTS translation_language text;
+ALTER TABLE public.texts ADD COLUMN IF NOT EXISTS reading_segments jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.texts ADD COLUMN IF NOT EXISTS reading_segmentation_mode text NOT NULL DEFAULT 'auto';
+ALTER TABLE public.texts DROP CONSTRAINT IF EXISTS texts_reading_segmentation_mode_check;
+ALTER TABLE public.texts ADD CONSTRAINT texts_reading_segmentation_mode_check
+  CHECK (reading_segmentation_mode IN ('auto', 'manual'));
 
 CREATE INDEX IF NOT EXISTS idx_texts_author_id ON public.texts(author_id);
 CREATE INDEX IF NOT EXISTS idx_texts_language_public ON public.texts(language, is_public);

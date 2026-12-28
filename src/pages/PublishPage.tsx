@@ -63,6 +63,14 @@ interface DraftQuestion {
   explanation: string;
 }
 
+function preserveSegmentTranslations(nextSegments: ReadingSegment[], previousSegments: ReadingSegment[]): ReadingSegment[] {
+  const translations = new Map(previousSegments.map((segment) => [segment.original_text, segment.translated_text]));
+  return nextSegments.map((segment) => ({
+    ...segment,
+    translated_text: translations.get(segment.original_text)?.trim() ? translations.get(segment.original_text)! : segment.translated_text,
+  }));
+}
+
 export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: PublishPageProps) {
   const { user, profile } = useAuth();
   const contentRef = useRef<HTMLTextAreaElement | null>(null);
@@ -172,7 +180,7 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
   const handleContentChange = (nextContent: string) => {
     setContent(nextContent);
     if (segmentationMode === 'auto') {
-      const nextSegments = createAutoReadingSegments(nextContent, translatedContent);
+      const nextSegments = preserveSegmentTranslations(createAutoReadingSegments(nextContent, translatedContent), readingSegments);
       setReadingSegments(nextSegments);
       setSegmentsEditorText(formatSegmentsForEditor(nextSegments));
       setSegmentEditorError(null);
@@ -196,7 +204,7 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
   const handleTranslatedContentChange = (nextTranslation: string) => {
     setTranslatedContent(nextTranslation);
     if (segmentationMode === 'auto') {
-      const nextSegments = createAutoReadingSegments(content, nextTranslation);
+      const nextSegments = preserveSegmentTranslations(createAutoReadingSegments(content, nextTranslation), readingSegments);
       setReadingSegments(nextSegments);
       setSegmentsEditorText(formatSegmentsForEditor(nextSegments));
     }
@@ -205,7 +213,7 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
   const handleSegmentationModeChange = (mode: 'auto' | 'manual') => {
     setSegmentationMode(mode);
     if (mode === 'auto') {
-      const nextSegments = createAutoReadingSegments(content, translatedContent);
+      const nextSegments = preserveSegmentTranslations(createAutoReadingSegments(content, translatedContent), readingSegments);
       setReadingSegments(nextSegments);
       setSegmentsEditorText(formatSegmentsForEditor(nextSegments));
       setSegmentEditorError(null);

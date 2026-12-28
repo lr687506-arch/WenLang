@@ -111,7 +111,9 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
 
   const dueItems = useMemo(() => {
     const now = Date.now();
-    return filteredItems.filter((item) => !item.due_at || new Date(item.due_at).getTime() <= now);
+    return filteredItems
+      .filter((item) => !item.due_at || new Date(item.due_at).getTime() <= now)
+      .sort((a, b) => (a.due_at ? new Date(a.due_at).getTime() : 0) - (b.due_at ? new Date(b.due_at).getTime() : 0));
   }, [filteredItems]);
 
   const nextScheduledCard = useMemo(

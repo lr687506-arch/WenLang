@@ -108,7 +108,7 @@ function normalizeSupabaseUrl(rawUrl: string | undefined): string {
   }
 }
 
-function getSupabaseServerVerifier() {
+function getSupabaseServerVerifier(accessToken?: string) {
   const url = normalizeSupabaseUrl(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL);
   const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '')
     .trim()
@@ -117,9 +117,7 @@ function getSupabaseServerVerifier() {
     return null;
   }
   return createClient(url, anonKey, {
-    ...(arguments.length > 0 && arguments[0]
-      ? { global: { headers: { Authorization: `Bearer ${arguments[0]}` } } }
-      : {}),
+    ...(accessToken ? { global: { headers: { Authorization: `Bearer ${accessToken}` } } } : {}),
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }

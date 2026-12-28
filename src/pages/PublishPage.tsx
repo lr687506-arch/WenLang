@@ -176,7 +176,21 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
       setReadingSegments(nextSegments);
       setSegmentsEditorText(formatSegmentsForEditor(nextSegments));
       setSegmentEditorError(null);
+      return;
     }
+
+    const adjusted = parseManualReadingSegments(nextContent, segmentsEditorText, readingSegments);
+    if (adjusted) {
+      setReadingSegments(adjusted);
+      setSegmentEditorError(null);
+      return;
+    }
+
+    const regenerated = createAutoReadingSegments(nextContent, translatedContent);
+    setReadingSegments(regenerated);
+    setSegmentsEditorText(formatSegmentsForEditor(regenerated));
+    setSegmentationMode('auto');
+    setSegmentEditorError('O conteúdo foi alterado e a segmentação manual foi reiniciada automaticamente.');
   };
 
   const handleTranslatedContentChange = (nextTranslation: string) => {
@@ -340,6 +354,10 @@ export function PublishPage({ textId, initialLanguage, onPublished, onCancel }: 
     }
     if (!title.trim() || !content.trim()) {
       setError('Preencha o título e o conteúdo do texto.');
+      return;
+    }
+    if (segmentEditorError) {
+      setError('Revise a segmentação do texto antes de publicar.');
       return;
     }
 

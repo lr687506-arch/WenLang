@@ -117,6 +117,9 @@ function getSupabaseServerVerifier() {
     return null;
   }
   return createClient(url, anonKey, {
+    ...(arguments.length > 0 && arguments[0]
+      ? { global: { headers: { Authorization: `Bearer ${arguments[0]}` } } }
+      : {}),
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
@@ -178,7 +181,7 @@ async function startServer() {
       // Authenticate caller using Supabase JWT access token (fail closed)
       const authHeader = req.headers.authorization;
       const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-      const supabaseVerifier = getSupabaseServerVerifier();
+      const supabaseVerifier = getSupabaseServerVerifier(token);
 
       if (!supabaseVerifier) {
         res.status(503).json({
@@ -198,6 +201,32 @@ async function startServer() {
         return;
       }
 
+      const { data: profileData, error: profileError } = await supabaseVerifier
+        .from('profiles')
+        .select('native_language')
+        .eq('id', userData.user.id)
+        .maybeSingle();
+
+      if (profileError || !profileData?.native_language) {
+        res.status(409).json({
+          error: 'Não foi possível identificar seu idioma nativo. Atualize seu perfil e tente novamente.',
+        });
+        return;
+      }
+
+      let profileTargetLang = String(profileData.native_language).trim().toUpperCase();
+      if (profileTargetLang === 'PT') profileTargetLang = 'PT-BR';
+      if (profileTargetLang === 'EN') profileTargetLang = 'EN-US';
+      if (profileTargetLang === 'JP') profileTargetLang = 'JA';
+      if (profileTargetLang === 'CN') profileTargetLang = 'ZH';
+
+      if (!ALLOWED_TARGET_LANGS.has(profileTargetLang)) {
+        res.status(409).json({
+          error: 'O idioma nativo salvo no perfil não é compatível com a tradução. Atualize suas configurações.',
+        });
+        return;
+      }
+
       const rateKey = userData.user.id;
 
       if (!checkRateLimit(rateKey)) {
@@ -210,7 +239,6 @@ async function startServer() {
       const body = req.body as Record<string, unknown>;
       const rawText = typeof body?.text === 'string' ? body.text.trim() : '';
       const rawContext = typeof body?.context === 'string' ? body.context.trim() : '';
-      const rawTarget = typeof body?.target_lang === 'string' ? body.target_lang.trim().toUpperCase() : '';
       const rawSource = typeof body?.source_lang === 'string' ? body.source_lang : undefined;
 
       if (!rawText) {
@@ -222,17 +250,8 @@ async function startServer() {
         return;
       }
 
-      // Normalize legacy short codes to DeepL target codes
-      let targetLang = rawTarget;
-      if (targetLang === 'PT') targetLang = 'PT-BR';
-      if (targetLang === 'EN') targetLang = 'EN-US';
-
-      if (!ALLOWED_TARGET_LANGS.has(targetLang)) {
-        res.status(400).json({
-          error: `Idioma de destino não suportado pelo DeepL: ${rawTarget || '(vazio)'}`,
-        });
-        return;
-      }
+      // The persisted profile is authoritative; client target_lang is intentionally ignored.
+      const targetLang = profileTargetLang;
 
       const sourceLang = normalizeSourceLang(rawSource);
       const normalizedTerm = normalizeCacheTerm(rawText) || rawText.toLowerCase();

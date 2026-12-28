@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { useAuth } from '../context/AuthContext';
 import type { SavedVocabulary } from '../types/database';
-import { createEmptyCard, fsrs, Rating, type Card } from 'ts-fsrs';
+import { createEmptyCard, fsrs, Rating } from 'ts-fsrs';
 import {
   BookMarked,
   Languages,
@@ -17,6 +17,14 @@ import {
 } from 'lucide-react';
 
 const fsrsScheduler = fsrs();
+
+function restoreFsrsCard(value: Record<string, unknown>): ReturnType<typeof createEmptyCard> {
+  return {
+    ...value,
+    due: new Date(String(value.due)),
+    last_review: value.last_review ? new Date(String(value.last_review)) : undefined,
+  } as ReturnType<typeof createEmptyCard>;
+}
 
 function formatInterval(due: Date): string {
   const milliseconds = Math.max(0, due.getTime() - Date.now());
@@ -131,7 +139,7 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
     setRatingSaving(true);
     setError(null);
     const now = new Date();
-    const card = currentCard.fsrs_card ? (currentCard.fsrs_card as unknown as Card) : createEmptyCard(new Date(currentCard.created_at));
+    const card = currentCard.fsrs_card ? restoreFsrsCard(currentCard.fsrs_card) : createEmptyCard(new Date(currentCard.created_at));
     try {
       const { card: nextCard, log } = fsrsScheduler.next(card, now, rating as Rating);
       const reviewLog = [...(currentCard.fsrs_review_log ?? []), log];
@@ -179,7 +187,7 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
   const currentCard = dueItems[cardIndex];
   const schedulingOptions = useMemo(() => {
     if (!currentCard) return null;
-    const card = currentCard.fsrs_card ? (currentCard.fsrs_card as unknown as Card) : createEmptyCard(new Date(currentCard.created_at));
+    const card = currentCard.fsrs_card ? restoreFsrsCard(currentCard.fsrs_card) : createEmptyCard(new Date(currentCard.created_at));
     return fsrsScheduler.repeat(card, new Date());
   }, [currentCard]);
 
@@ -378,10 +386,10 @@ export function SavedVocabularyPage({ onOpenText, onExplore }: SavedVocabularyPa
           {flipped && schedulingOptions && (
             <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
-                { rating: Rating.Again, label: 'De novo', color: 'border-red-200 text-red-700 dark:border-red-900 dark:text-red-300' },
-                { rating: Rating.Hard, label: 'Difícil', color: 'border-orange-200 text-orange-700 dark:border-orange-900 dark:text-orange-300' },
-                { rating: Rating.Good, label: 'Bom', color: 'border-sky-200 text-sky-700 dark:border-sky-900 dark:text-sky-300' },
                 { rating: Rating.Easy, label: 'Fácil', color: 'border-emerald-200 text-emerald-700 dark:border-emerald-900 dark:text-emerald-300' },
+                { rating: Rating.Good, label: 'Bom', color: 'border-sky-200 text-sky-700 dark:border-sky-900 dark:text-sky-300' },
+                { rating: Rating.Hard, label: 'Difícil', color: 'border-orange-200 text-orange-700 dark:border-orange-900 dark:text-orange-300' },
+                { rating: Rating.Again, label: 'De novo', color: 'border-red-200 text-red-700 dark:border-red-900 dark:text-red-300' },
               ].map((option) => (
                 <button key={option.rating} type="button" disabled={ratingSaving} onClick={() => handleRate(option.rating)}
                   className={'min-h-[56px] px-3 py-2 rounded-lg border bg-white dark:bg-[#131926] text-xs font-semibold flex flex-col items-center justify-center gap-1 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 ' + option.color}>

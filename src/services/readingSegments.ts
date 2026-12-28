@@ -51,16 +51,40 @@ function splitText(content: string): SentenceSpan[] {
 export function createAutoReadingSegments(content: string, translatedContent = ''): ReadingSegment[] {
   const originals = splitText(content);
   const translations = splitText(translatedContent);
-  const canAlign = originals.length > 0 && originals.length === translations.length;
-  return originals.map((span, position) => ({
-    id: `segment-${position + 1}`,
-    position,
-    paragraph_index: span.paragraphIndex,
-    original_text: span.text,
-    translated_text: canAlign ? translations[position].text : '',
-    start_index: span.start,
-    end_index: span.end,
-  }));
+  const translationsByParagraph = new Map<number, SentenceSpan[]>();
+  const originalsByParagraph = new Map<number, SentenceSpan[]>();
+
+  for (const span of originals) {
+    const group = originalsByParagraph.get(span.paragraphIndex) || [];
+    group.push(span);
+    originalsByParagraph.set(span.paragraphIndex, group);
+  }
+  for (const span of translations) {
+    const group = translationsByParagraph.get(span.paragraphIndex) || [];
+    group.push(span);
+    translationsByParagraph.set(span.paragraphIndex, group);
+  }
+
+  const paragraphPositions = new Map<number, number>();
+  return originals.map((span, position) => {
+    const sentenceIndex = paragraphPositions.get(span.paragraphIndex) || 0;
+    paragraphPositions.set(span.paragraphIndex, sentenceIndex + 1);
+    const originalGroup = originalsByParagraph.get(span.paragraphIndex) || [];
+    const translationGroup = translationsByParagraph.get(span.paragraphIndex) || [];
+    const translatedText = originalGroup.length === translationGroup.length
+      ? translationGroup[sentenceIndex]?.text || ''
+      : '';
+
+    return {
+      id: `segment-${position + 1}`,
+      position,
+      paragraph_index: span.paragraphIndex,
+      original_text: span.text,
+      translated_text: translatedText,
+      start_index: span.start,
+      end_index: span.end,
+    };
+  });
 }
 
 export function formatSegmentsForEditor(segments: ReadingSegment[]): string {

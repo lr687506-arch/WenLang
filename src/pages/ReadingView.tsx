@@ -511,7 +511,7 @@ export function ReadingView({
     if (!stored.length) return generated;
     return stored.map((segment, index) => ({
       ...segment,
-      translated_text: segment.translated_text || generated[index]?.translated_text || '',
+      translated_text: segment.translated_text || (textItem.reading_segmentation_mode === 'manual' ? '' : generated[index]?.translated_text || ''),
     }));
   }, [textItem?.content, textItem?.reading_segments, textItem?.translated_content, fallbackTranslation?.content]);
 

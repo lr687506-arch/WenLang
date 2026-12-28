@@ -64,7 +64,7 @@ interface DraftQuestion {
 }
 
 function preserveSegmentTranslations(nextSegments: ReadingSegment[], previousSegments: ReadingSegment[]): ReadingSegment[] {
-  const translations = new Map(previousSegments.map((segment) => [segment.original_text, segment.translated_text]));
+  const translations = new Map(previousSegments.map((segment) => [segment.original_text, segment.translated_text] as const));
   return nextSegments.map((segment) => ({
     ...segment,
     translated_text: translations.get(segment.original_text)?.trim() ? translations.get(segment.original_text)! : segment.translated_text,

@@ -16,7 +16,7 @@ def test_matches_normalized_token():
 
 def test_utf16_offsets_match_javascript_string_indices():
     source = "A 😀 café"
-    assert to_utf16_index(2, source) == 3
+    assert to_utf16_index(3, source) == 4
     assert to_utf16_index(len(source), source) == len(source.encode("utf-16-le")) // 2
 
 

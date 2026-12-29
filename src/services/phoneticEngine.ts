@@ -49,7 +49,7 @@ export async function fingerprintSource(source: string): Promise<string> {
   if (!globalThis.crypto?.subtle) {
     throw new Error('A API de criptografia segura não está disponível neste navegador.');
   }
-  const bytes = new TextEncoder().encode(source.normalize('NFC'));
+  const bytes = new TextEncoder().encode(source);
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }

@@ -8,7 +8,8 @@
     "build": "vite build",
     "start": "node server.ts",
     "lint": "tsc --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:phonetics": "tsx tests/phoneticProviders.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.39.3",

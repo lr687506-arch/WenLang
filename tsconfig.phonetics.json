@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": [
+      "node",
+      "vite/client"
+    ]
+  },
+  "include": [
+    "src/services/phoneticEngine.ts",
+    "src/services/phoneticProviders.ts",
+    "src/components/PhoneticText.tsx",
+    "src/pages/ReadingView.tsx",
+    "tests/phoneticProviders.test.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "supabase/functions"
+  ]
+}

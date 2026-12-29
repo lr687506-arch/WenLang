@@ -8,6 +8,15 @@ import {
 import { useAuth } from '../context/AuthContext';
 import type { TextItem, AuthorAnnotation, Exam, AuthorSummary, ReadingStatus } from '../types/database';
 import { createAutoReadingSegments, type ReadingSegment } from '../services/readingSegments';
+import { PhoneticText } from '../components/PhoneticText';
+import {
+  annotatePhonetics,
+  defaultPhoneticMode,
+  normalizePhoneticLanguage,
+  type PhoneticDocument,
+  type PhoneticDisplayMode,
+} from '../services/phoneticEngine';
+import { getPhoneticProvider } from '../services/phoneticProviders';
 import {
   getLanguageLabel,
   getLevelColorMeta,
@@ -222,6 +231,11 @@ export function ReadingView({
   const [showFullTranslation, setShowFullTranslation] = useState(false);
   const [isSegmentedReading, setIsSegmentedReading] = useState(false);
   const [segmentIndex, setSegmentIndex] = useState(0);
+  const [showPhonetics, setShowPhonetics] = useState(false);
+  const [phoneticMode, setPhoneticMode] = useState<PhoneticDisplayMode>('furigana');
+  const [phoneticDocument, setPhoneticDocument] = useState<PhoneticDocument | null>(null);
+  const [phoneticLoading, setPhoneticLoading] = useState(false);
+  const [phoneticError, setPhoneticError] = useState<string | null>(null);
   const touchStartXRef = useRef<{ x: number; y: number } | null>(null);
 
   // Audio player state
@@ -516,6 +530,45 @@ export function ReadingView({
   }, [textItem?.content, textItem?.reading_segments, textItem?.translated_content, fallbackTranslation?.content]);
 
   const activeReadingSegment = readingSegments[segmentIndex] || null;
+  const phoneticLanguage = useMemo(
+    () => normalizePhoneticLanguage(textItem?.language || ''),
+    [textItem?.language]
+  );
+  const phoneticSource = isSegmentedReading
+    ? activeReadingSegment?.original_text || ''
+    : textItem?.content || '';
+
+  useEffect(() => {
+    if (!showPhonetics || !phoneticLanguage || !phoneticSource.trim()) {
+      setPhoneticDocument(null);
+      setPhoneticLoading(false);
+      setPhoneticError(null);
+      return;
+    }
+
+    let active = true;
+    setPhoneticDocument(null);
+    setPhoneticLoading(true);
+    setPhoneticError(null);
+
+    annotatePhonetics(phoneticSource, getPhoneticProvider(phoneticLanguage))
+      .then((document) => {
+        if (active) setPhoneticDocument(document);
+      })
+      .catch((error) => {
+        if (active) {
+          setPhoneticDocument(null);
+          setPhoneticError(error instanceof Error ? error.message : 'Não foi possível gerar as pronúncias.');
+        }
+      })
+      .finally(() => {
+        if (active) setPhoneticLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [showPhonetics, phoneticLanguage, phoneticSource]);
 
   useEffect(() => {
     setSegmentIndex(0);
@@ -900,6 +953,21 @@ export function ReadingView({
     ? fullTranslationText.split(/\n+/).filter((line) => line.trim().length > 0)
     : [];
 
+  const renderPhoneticText = (value: string, absoluteStart: number): React.ReactNode => {
+    if (!showPhonetics || !phoneticDocument || !phoneticLanguage) return value;
+    const baseOffset = isSegmentedReading ? (activeReadingSegment?.start_index || 0) : 0;
+    const relativeStart = absoluteStart - baseOffset;
+    const relativeEnd = relativeStart + value.length;
+    const tokens = phoneticDocument.tokens
+      .filter((token) => token.start >= relativeStart && token.end <= relativeEnd)
+      .map((token) => ({
+        ...token,
+        start: token.start - relativeStart,
+        end: token.end - relativeStart,
+      }));
+    return <PhoneticText text={value} tokens={tokens} mode={phoneticMode} />;
+  };
+
   return (
     <div className="pb-28 md:pb-16">
       {/* Reader Sub-Toolbar */}
@@ -969,6 +1037,43 @@ export function ReadingView({
               <BookMarked className="w-3.5 h-3.5" />
               <span>{isSegmentedReading ? 'Voltar ao texto completo' : 'Ler por partes'}</span>
             </button>
+
+            {phoneticLanguage && (
+              <>
+                <button
+                  type="button"
+                  aria-pressed={showPhonetics}
+                  onClick={() => {
+                    if (!showPhonetics) setPhoneticMode(defaultPhoneticMode(phoneticLanguage));
+                    setShowPhonetics((value) => !value);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                    showPhonetics
+                      ? 'bg-violet-50 dark:bg-violet-950/50 border-violet-300 dark:border-violet-700 text-violet-800 dark:text-violet-300'
+                      : 'bg-white dark:bg-[#131926] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-violet-500'
+                  }`}
+                >
+                  <Languages className="w-3.5 h-3.5" />
+                  <span>{showPhonetics ? 'Ocultar pronúncia' : 'Mostrar pronúncia'}</span>
+                </button>
+                {showPhonetics && phoneticLanguage === 'ja' && (
+                  <select
+                    aria-label="Formato da pronúncia japonesa"
+                    value={phoneticMode}
+                    onChange={(event) => setPhoneticMode(event.target.value as PhoneticDisplayMode)}
+                    className="px-2.5 py-1.5 text-xs rounded-lg border border-violet-200 dark:border-violet-800 bg-white dark:bg-[#131926] text-slate-700 dark:text-slate-200"
+                  >
+                    <option value="furigana">Furigana</option>
+                    <option value="romaji">Rōmaji</option>
+                  </select>
+                )}
+                {showPhonetics && phoneticLoading && (
+                  <span role="status" className="inline-flex items-center gap-1 text-[11px] text-violet-700 dark:text-violet-300">
+                    <Loader2 className="w-3 h-3 animate-spin" /> Preparando pronúncia
+                  </span>
+                )}
+              </>
+            )}
 
             {hasFullTranslation && (
               <button
@@ -1279,6 +1384,12 @@ export function ReadingView({
             )}
           </div>
 
+          {showPhonetics && phoneticError && (
+            <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
+              Não foi possível carregar a camada fonética: {phoneticError}
+            </p>
+          )}
+
           {/* Author's Complete Text Translation Panel */}
           {hasFullTranslation && showFullTranslation && (
             <section
@@ -1357,7 +1468,7 @@ export function ReadingView({
                         return (
                           <button key={sIdx} type="button" onClick={(event) => handleAnnotationClick(event, seg)}
                             className={`inline font-inherit text-inherit underline decoration-dotted decoration-2 underline-offset-4 rounded-xs px-0.5 -mx-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${annLevelMeta.underline}`}>
-                            {seg.text}
+                            {renderPhoneticText(seg.text, seg.startIndex)}
                           </button>
                         );
                       }
@@ -1372,7 +1483,7 @@ export function ReadingView({
                             return (
                               <span key={tokenIndex} onClick={(event) => handleWordClick(event, token, tokenStart)}
                                 className={`hover:bg-orange-500/10 dark:hover:bg-orange-400/15 rounded-xs cursor-pointer transition-colors ${wordTimestamps.some((entry) => entry.startIndex === tokenStart && entry.endIndex === tokenStart + token.length && entry.wordIndex === activeWordIndex) ? 'bg-orange-200/80 dark:bg-orange-900/60 underline decoration-orange-500' : ''}`}>
-                                {token}
+                                {renderPhoneticText(token, tokenStart)}
                               </span>
                             );
                           })}
@@ -1424,7 +1535,7 @@ export function ReadingView({
                           onClick={(e) => handleAnnotationClick(e, seg)}
                           className={`inline font-inherit text-inherit underline decoration-dotted decoration-2 underline-offset-4 rounded-xs px-0.5 -mx-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${annLevelMeta.underline}`}
                         >
-                          {seg.text}
+                          {renderPhoneticText(seg.text, seg.startIndex)}
                         </button>
                       );
                     }
@@ -1446,7 +1557,7 @@ export function ReadingView({
                               onClick={(e) => handleWordClick(e, token, tokenStart)}
                               className={`hover:bg-orange-500/10 dark:hover:bg-orange-400/15 rounded-xs cursor-pointer transition-colors ${wordTimestamps.some((entry) => entry.startIndex === tokenStart && entry.endIndex === tokenStart + token.length && entry.wordIndex === activeWordIndex) ? 'bg-orange-200/80 dark:bg-orange-900/60 underline decoration-orange-500' : ''}`}
                             >
-                              {token}
+                              {renderPhoneticText(token, tokenStart)}
                             </span>
                           );
                         })}

@@ -36,7 +36,7 @@ export function PhoneticText({ text, tokens, mode, className }: PhoneticTextProp
         <ruby key={`phonetic-${index}-${token.start}`} className="wenlang-phonetic-ruby">
           {token.original}
           <rp>(</rp>
-          <rt lang={mode === 'pinyin' ? 'zh-Latn-pinyin' : mode === 'furigana' ? 'ja' : mode === 'romaji' ? 'ja-Latn' : 'ko-Latn'}>
+          <rt className="select-none" lang={mode === 'pinyin' ? 'zh-Latn-pinyin' : mode === 'furigana' ? 'ja' : mode === 'romaji' ? 'ja-Latn' : 'ko-Latn'}>
             {annotation}
           </rt>
           <rp>)</rp>

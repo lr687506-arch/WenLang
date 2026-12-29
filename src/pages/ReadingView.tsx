@@ -953,6 +953,21 @@ export function ReadingView({
     ? fullTranslationText.split(/\n+/).filter((line) => line.trim().length > 0)
     : [];
 
+  const renderPhoneticText = (value: string, absoluteStart: number): React.ReactNode => {
+    if (!showPhonetics || !phoneticDocument || !phoneticLanguage) return value;
+    const baseOffset = isSegmentedReading ? (activeReadingSegment?.start_index || 0) : 0;
+    const relativeStart = absoluteStart - baseOffset;
+    const relativeEnd = relativeStart + value.length;
+    const tokens = phoneticDocument.tokens
+      .filter((token) => token.start >= relativeStart && token.end <= relativeEnd)
+      .map((token) => ({
+        ...token,
+        start: token.start - relativeStart,
+        end: token.end - relativeStart,
+      }));
+    return <PhoneticText text={value} tokens={tokens} mode={phoneticMode} />;
+  };
+
   return (
     <div className="pb-28 md:pb-16">
       {/* Reader Sub-Toolbar */}
@@ -1022,6 +1037,43 @@ export function ReadingView({
               <BookMarked className="w-3.5 h-3.5" />
               <span>{isSegmentedReading ? 'Voltar ao texto completo' : 'Ler por partes'}</span>
             </button>
+
+            {phoneticLanguage && (
+              <>
+                <button
+                  type="button"
+                  aria-pressed={showPhonetics}
+                  onClick={() => {
+                    if (!showPhonetics) setPhoneticMode(defaultPhoneticMode(phoneticLanguage));
+                    setShowPhonetics((value) => !value);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                    showPhonetics
+                      ? 'bg-violet-50 dark:bg-violet-950/50 border-violet-300 dark:border-violet-700 text-violet-800 dark:text-violet-300'
+                      : 'bg-white dark:bg-[#131926] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-violet-500'
+                  }`}
+                >
+                  <Languages className="w-3.5 h-3.5" />
+                  <span>{showPhonetics ? 'Ocultar pronúncia' : 'Mostrar pronúncia'}</span>
+                </button>
+                {showPhonetics && phoneticLanguage === 'ja' && (
+                  <select
+                    aria-label="Formato da pronúncia japonesa"
+                    value={phoneticMode}
+                    onChange={(event) => setPhoneticMode(event.target.value as PhoneticDisplayMode)}
+                    className="px-2.5 py-1.5 text-xs rounded-lg border border-violet-200 dark:border-violet-800 bg-white dark:bg-[#131926] text-slate-700 dark:text-slate-200"
+                  >
+                    <option value="furigana">Furigana</option>
+                    <option value="romaji">Rōmaji</option>
+                  </select>
+                )}
+                {showPhonetics && phoneticLoading && (
+                  <span role="status" className="inline-flex items-center gap-1 text-[11px] text-violet-700 dark:text-violet-300">
+                    <Loader2 className="w-3 h-3 animate-spin" /> Preparando pronúncia
+                  </span>
+                )}
+              </>
+            )}
 
             {hasFullTranslation && (
               <button

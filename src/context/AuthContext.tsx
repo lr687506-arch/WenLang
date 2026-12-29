@@ -108,7 +108,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         native_language: 'PT-BR',
         target_languages: [] as string[],
         onboarding_completed: false,
-        xp_points: 0,
       };
 
       const { error: upsertError } = await withTimeout(

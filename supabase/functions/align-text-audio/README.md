@@ -46,6 +46,8 @@ Character offsets are essential: WenLang uses them to map repeated words to the 
 
 On success, the function saves an array in `texts.audio_timestamps` with `paragraphIndex`, `wordIndex`, `word`, `startSeconds`, `endSeconds`, `startIndex`, and `endIndex`. The existing column is JSONB, so no database migration is required.
 
-## Current limitation
+## Worker implementation
 
-The Edge Function is ready, but alignment will return `503 ALIGNMENT_SERVICE_NOT_CONFIGURED` until an actual forced-alignment worker is hosted and its secrets are configured. The frontend's native TTS for selected text works independently of this worker.
+A compatible FastAPI + WhisperX worker is now included at `services/audio-alignment/`. See its README for the Docker image, environment variables, limits, API-key protection, and deployment steps. The worker is source code only; it must be hosted at an HTTPS URL before the Edge Function can use it.
+
+Until the worker is deployed and both `ALIGNMENT_SERVICE_URL` and `ALIGNMENT_SERVICE_API_KEY` are configured as Supabase Edge Function secrets, this function will continue returning `503 ALIGNMENT_SERVICE_NOT_CONFIGURED`. The frontend's native TTS for selected text works independently of this worker.

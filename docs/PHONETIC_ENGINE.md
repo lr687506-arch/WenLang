@@ -1,6 +1,6 @@
 # WenLang Phonetic Engine — architecture decision
 
-Status: Phase 1 foundation (in progress)
+Status: Phase 2 — provider adapters and mapping tests (in progress)
 Branch: `feat/phonetic-engine`
 Base: `feat/segmented-reading`
 
@@ -17,6 +17,20 @@ Base: `feat/segmented-reading`
 `PhoneticDocument` stores source offsets and derived readings separately from the publication. Offsets refer to JavaScript UTF-16 string positions and are validated against the exact source before caching. The source fingerprint is SHA-256 over NFC-normalized text; the original text itself is not normalized or rewritten.
 
 The first cache is local IndexedDB, with an in-memory fallback. This avoids a premature public database table and avoids exposing user-specific reading data. A later shared server cache should be introduced only after provider versions, licensing, cache ownership, invalidation and RLS are decided.
+
+## Provider implementations
+
+The first adapters are implemented in `src/services/phoneticProviders.ts` and loaded lazily only when a learner requests pronunciation. They currently load pinned ESM builds from jsDelivr, so the main application bundle does not absorb the language dictionaries or conversion engines. The source text is processed in the browser; text content is not sent to the CDN. The browser does request the language engine files and, for Japanese, the Kuromoji dictionary files.
+
+Pinned external modules:
+
+- `kuroshiro-analyzer-kuromoji@2.0.0-beta.3` (Kuromoji parser API) and `wanakana@5.3.1` (Hepburn-style kana-to-romaji conversion).
+- `pinyin-pro@3.29.5` (contextual, tone-marked pinyin).
+- `hangul-romanization@1.0.1` (Revised Romanization).
+
+The Japanese analyzer is initialized once per page session and reset after a failed load so a retry is possible. Its dictionary URL is pinned to `kuromoji@0.1.2`, the analyzer beta's declared dependency. If CDN access or CORS is blocked, the provider rejects instead of silently returning invented readings. This CDN-backed stage is a prototype; production hardening should vendor/bundle the modules and dictionary with license notices after validating the deployment pipeline.
+
+Pure mapping helpers are exported so offsets and language-specific mapping can be regression-tested without network access. Run `npm run test:phonetics`.
 
 ## Provider decisions
 
@@ -53,13 +67,13 @@ Use Revised Romanization of Korean. Hangul remains the primary script; romanizat
 
 ## Implementation sequence
 
-1. Land provider-neutral contracts, source fingerprinting and local cache.
-2. Add Japanese provider with lazy dictionary loading and unit fixtures for inflections, particles, mixed kana/kanji, punctuation and proper nouns.
-3. Add Mandarin provider with polyphonic fixtures (including 着, 行, 重 and 乐).
-4. Add Korean Revised Romanization fixtures for batchim and sound changes.
+1. Land provider-neutral contracts, source fingerprinting and local cache. (done)
+2. Add lazy Japanese, Mandarin and Korean provider adapters. (implemented; real dictionary/CDN integration still needs browser validation)
+3. Add deterministic mapping/offset regression tests. (implemented)
+4. Add real-language fixtures for Japanese inflections, particles, mixed kana/kanji, proper nouns; Mandarin polyphonic cases including 着, 行, 重 and 乐; Korean batchim and sound changes.
 5. Integrate reader controls for continuous and segmented modes.
 6. Add author correction workflow and only then evaluate a shared cache.
 
 ## Dependencies and release gate
 
-No new runtime dependency is added in this foundation commit. Before adding packages, pin exact versions and update the lockfile using the repository's package manager. Japanese dependencies must be checked for browser compatibility, dictionary asset path, bundle size and license. The feature is not considered complete until build, typecheck and browser tests pass.
+The adapters currently use exact-version CDN ESM imports to avoid adding unresolved package-lock entries through the GitHub contents API. Before production release, decide whether to bundle these dependencies locally; if so, pin exact versions and update `package-lock.json` with npm. The Japanese dictionary must be served with correct CORS and gzip behavior. The feature is not considered complete until build, typecheck, adapter smoke tests and real-browser dictionary/network tests pass.

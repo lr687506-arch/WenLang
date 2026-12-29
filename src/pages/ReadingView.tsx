@@ -1462,7 +1462,7 @@ export function ReadingView({
                         return (
                           <button key={sIdx} type="button" onClick={(event) => handleAnnotationClick(event, seg)}
                             className={`inline font-inherit text-inherit underline decoration-dotted decoration-2 underline-offset-4 rounded-xs px-0.5 -mx-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${annLevelMeta.underline}`}>
-                            {seg.text}
+                            {renderPhoneticText(seg.text, seg.startIndex)}
                           </button>
                         );
                       }
@@ -1477,7 +1477,7 @@ export function ReadingView({
                             return (
                               <span key={tokenIndex} onClick={(event) => handleWordClick(event, token, tokenStart)}
                                 className={`hover:bg-orange-500/10 dark:hover:bg-orange-400/15 rounded-xs cursor-pointer transition-colors ${wordTimestamps.some((entry) => entry.startIndex === tokenStart && entry.endIndex === tokenStart + token.length && entry.wordIndex === activeWordIndex) ? 'bg-orange-200/80 dark:bg-orange-900/60 underline decoration-orange-500' : ''}`}>
-                                {token}
+                                {renderPhoneticText(token, tokenStart)}
                               </span>
                             );
                           })}
@@ -1529,7 +1529,7 @@ export function ReadingView({
                           onClick={(e) => handleAnnotationClick(e, seg)}
                           className={`inline font-inherit text-inherit underline decoration-dotted decoration-2 underline-offset-4 rounded-xs px-0.5 -mx-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${annLevelMeta.underline}`}
                         >
-                          {seg.text}
+                          {renderPhoneticText(seg.text, seg.startIndex)}
                         </button>
                       );
                     }
@@ -1551,7 +1551,7 @@ export function ReadingView({
                               onClick={(e) => handleWordClick(e, token, tokenStart)}
                               className={`hover:bg-orange-500/10 dark:hover:bg-orange-400/15 rounded-xs cursor-pointer transition-colors ${wordTimestamps.some((entry) => entry.startIndex === tokenStart && entry.endIndex === tokenStart + token.length && entry.wordIndex === activeWordIndex) ? 'bg-orange-200/80 dark:bg-orange-900/60 underline decoration-orange-500' : ''}`}
                             >
-                              {token}
+                              {renderPhoneticText(token, tokenStart)}
                             </span>
                           );
                         })}

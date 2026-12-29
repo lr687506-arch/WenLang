@@ -8,6 +8,15 @@ import {
 import { useAuth } from '../context/AuthContext';
 import type { TextItem, AuthorAnnotation, Exam, AuthorSummary, ReadingStatus } from '../types/database';
 import { createAutoReadingSegments, type ReadingSegment } from '../services/readingSegments';
+import { PhoneticText } from '../components/PhoneticText';
+import {
+  annotatePhonetics,
+  defaultPhoneticMode,
+  normalizePhoneticLanguage,
+  type PhoneticDocument,
+  type PhoneticDisplayMode,
+} from '../services/phoneticEngine';
+import { getPhoneticProvider } from '../services/phoneticProviders';
 import {
   getLanguageLabel,
   getLevelColorMeta,
@@ -222,6 +231,11 @@ export function ReadingView({
   const [showFullTranslation, setShowFullTranslation] = useState(false);
   const [isSegmentedReading, setIsSegmentedReading] = useState(false);
   const [segmentIndex, setSegmentIndex] = useState(0);
+  const [showPhonetics, setShowPhonetics] = useState(false);
+  const [phoneticMode, setPhoneticMode] = useState<PhoneticDisplayMode>('furigana');
+  const [phoneticDocument, setPhoneticDocument] = useState<PhoneticDocument | null>(null);
+  const [phoneticLoading, setPhoneticLoading] = useState(false);
+  const [phoneticError, setPhoneticError] = useState<string | null>(null);
   const touchStartXRef = useRef<{ x: number; y: number } | null>(null);
 
   // Audio player state
@@ -516,6 +530,45 @@ export function ReadingView({
   }, [textItem?.content, textItem?.reading_segments, textItem?.translated_content, fallbackTranslation?.content]);
 
   const activeReadingSegment = readingSegments[segmentIndex] || null;
+  const phoneticLanguage = useMemo(
+    () => normalizePhoneticLanguage(textItem?.language || ''),
+    [textItem?.language]
+  );
+  const phoneticSource = isSegmentedReading
+    ? activeReadingSegment?.original_text || ''
+    : textItem?.content || '';
+
+  useEffect(() => {
+    if (!showPhonetics || !phoneticLanguage || !phoneticSource.trim()) {
+      setPhoneticDocument(null);
+      setPhoneticLoading(false);
+      setPhoneticError(null);
+      return;
+    }
+
+    let active = true;
+    setPhoneticDocument(null);
+    setPhoneticLoading(true);
+    setPhoneticError(null);
+
+    annotatePhonetics(phoneticSource, getPhoneticProvider(phoneticLanguage))
+      .then((document) => {
+        if (active) setPhoneticDocument(document);
+      })
+      .catch((error) => {
+        if (active) {
+          setPhoneticDocument(null);
+          setPhoneticError(error instanceof Error ? error.message : 'Não foi possível gerar as pronúncias.');
+        }
+      })
+      .finally(() => {
+        if (active) setPhoneticLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [showPhonetics, phoneticLanguage, phoneticSource]);
 
   useEffect(() => {
     setSegmentIndex(0);

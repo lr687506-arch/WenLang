@@ -82,34 +82,41 @@ async function getJapaneseAnalyzer() {
   return japaneseAnalyzerPromise;
 }
 
+export function mapJapaneseTokens(
+  source: string,
+  parsed: KuromojiToken[],
+  wanakana: WanaKanaApi
+): PhoneticToken[] {
+  const tokens: PhoneticToken[] = [];
+  let cursor = 0;
+  for (const token of parsed) {
+    const original = token.surface_form;
+    if (!original) continue;
+    const start = source.indexOf(original, cursor);
+    if (start < 0) continue;
+    const end = start + original.length;
+    const rawReading = token.reading || token.pronunciation || '';
+    const reading = rawReading ? katakanaToHiragana(rawReading) : '';
+    tokens.push({
+      start,
+      end,
+      original,
+      reading: reading || original,
+      latin: reading ? wanakana.toRomaji(reading) : undefined,
+      uncertain: !rawReading || token.verbose?.word_type === 'UNKNOWN',
+    });
+    cursor = end;
+  }
+  return tokens;
+}
+
 export const japanesePhoneticProvider: PhoneticProvider = {
   language: 'ja',
   version: 'kuromoji-2.0.0-beta.3+wanakana-5.3.1.1',
   async annotate(source: string): Promise<PhoneticToken[]> {
     const { analyzer, wanakana } = await getJapaneseAnalyzer();
     const parsed = await analyzer.parse(source);
-    const tokens: PhoneticToken[] = [];
-    let cursor = 0;
-
-    for (const token of parsed) {
-      const original = token.surface_form;
-      if (!original) continue;
-      const start = source.indexOf(original, cursor);
-      if (start < 0) continue;
-      const end = start + original.length;
-      const rawReading = token.reading || token.pronunciation || '';
-      const reading = rawReading ? katakanaToHiragana(rawReading) : '';
-      tokens.push({
-        start,
-        end,
-        original,
-        reading: reading || original,
-        latin: reading ? wanakana.toRomaji(reading) : undefined,
-        uncertain: !rawReading || token.verbose?.word_type === 'UNKNOWN',
-      });
-      cursor = end;
-    }
-    return tokens;
+    return mapJapaneseTokens(source, parsed, wanakana);
   },
 };
 
@@ -140,31 +147,41 @@ async function getPinyinApi(): Promise<PinyinApi> {
 
 const HAN_CHARACTER = /^\p{Script=Han}+$/u;
 
+export function mapMandarinRuns(
+  source: string,
+  toPinyin: (text: string) => string[]
+): PhoneticToken[] {
+  const tokens: PhoneticToken[] = [];
+  const runs = /\\p{Script=Han}+/gu;
+  let match: RegExpExecArray | null;
+  while ((match = runs.exec(source)) !== null) {
+    const characters = Array.from(match[0]);
+    const syllables = toPinyin(match[0]);
+    if (syllables.length !== characters.length) {
+      throw new Error('A quantidade de sílabas retornada não corresponde aos caracteres chineses.');
+    }
+    let offset = match.index;
+    characters.forEach((original, index) => {
+      const start = offset;
+      offset += original.length;
+      const reading = syllables[index] || '';
+      if (!reading || reading === original) return;
+      tokens.push({ start, end: offset, original, reading, uncertain: false });
+    });
+  }
+  return tokens;
+}
+
 export const mandarinPhoneticProvider: PhoneticProvider = {
   language: 'zh',
   version: 'pinyin-pro-3.29.5',
   async annotate(source: string): Promise<PhoneticToken[]> {
     const { pinyin } = await getPinyinApi();
-    const syllables = pinyin(source, {
+    return mapMandarinRuns(source, (text) => pinyin(text, {
       type: 'array',
       toneType: 'symbol',
       nonZh: 'consecutive',
-    });
-    const characters = Array.from(source);
-    if (syllables.length !== characters.length) {
-      throw new Error('A quantidade de sílabas retornada não corresponde aos caracteres do texto.');
-    }
-
-    const tokens: PhoneticToken[] = [];
-    let offset = 0;
-    characters.forEach((original, index) => {
-      const start = offset;
-      offset += original.length;
-      const reading = syllables[index] || '';
-      if (!HAN_CHARACTER.test(original) || !reading || reading === original) return;
-      tokens.push({ start, end: offset, original, reading, uncertain: false });
-    });
-    return tokens;
+    }));
   },
 };
 
@@ -188,6 +205,30 @@ async function getKoreanRomanizer(): Promise<KoreanRomanizer> {
       });
   }
   return koreanRomanizerPromise;
+}
+
+export function mapKoreanWords(
+  source: string,
+  romanize: (word: string) => string
+): PhoneticToken[] {
+  const tokens: PhoneticToken[] = [];
+  const words = /\\S+/gu;
+  let match: RegExpExecArray | null;
+  while ((match = words.exec(source)) !== null) {
+    const original = match[0];
+    if (!/[\\uAC00-\\uD7A3]/u.test(original)) continue;
+    const reading = romanize(original);
+    if (!reading) continue;
+    tokens.push({
+      start: match.index,
+      end: match.index + original.length,
+      original,
+      reading,
+      latin: reading,
+      uncertain: false,
+    });
+  }
+  return tokens;
 }
 
 export const koreanPhoneticProvider: PhoneticProvider = {

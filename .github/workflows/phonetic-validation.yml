@@ -20,7 +20,7 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: TypeScript check
-        run: npm run lint
+        run: npx tsc --project tsconfig.phonetics.json
       - name: Phonetic provider tests
         run: npm run test:phonetics
       - name: Production build

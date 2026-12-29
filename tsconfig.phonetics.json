@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "src/services/phoneticEngine.ts",
+    "src/services/phoneticProviders.ts",
+    "src/components/PhoneticText.tsx",
+    "tests/phoneticProviders.test.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "supabase/functions"
+  ]
+}

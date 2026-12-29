@@ -97,6 +97,10 @@ export function mapJapaneseTokens(
     const end = start + original.length;
     const rawReading = token.reading || token.pronunciation || '';
     const reading = rawReading ? katakanaToHiragana(rawReading) : '';
+    if (reading && reading === original) {
+      cursor = end;
+      continue;
+    }
     tokens.push({
       start,
       end,

@@ -1384,6 +1384,12 @@ export function ReadingView({
             )}
           </div>
 
+          {showPhonetics && phoneticError && (
+            <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
+              Não foi possível carregar a camada fonética: {phoneticError}
+            </p>
+          )}
+
           {/* Author's Complete Text Translation Panel */}
           {hasFullTranslation && showFullTranslation && (
             <section

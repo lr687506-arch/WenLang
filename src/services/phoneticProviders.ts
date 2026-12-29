@@ -112,7 +112,7 @@ export function mapJapaneseTokens(
 
 export const japanesePhoneticProvider: PhoneticProvider = {
   language: 'ja',
-  version: 'kuromoji-2.0.0-beta.3+wanakana-5.3.1.1',
+  version: 'kuromoji-2.0.0-beta.3+wanakana-5.3.1',
   async annotate(source: string): Promise<PhoneticToken[]> {
     const { analyzer, wanakana } = await getJapaneseAnalyzer();
     const parsed = await analyzer.parse(source);
@@ -236,24 +236,7 @@ export const koreanPhoneticProvider: PhoneticProvider = {
   version: 'hangul-romanization-1.0.1',
   async annotate(source: string): Promise<PhoneticToken[]> {
     const romanizer = await getKoreanRomanizer();
-    const tokens: PhoneticToken[] = [];
-    const words = /\S+/gu;
-    let match: RegExpExecArray | null;
-    while ((match = words.exec(source)) !== null) {
-      const original = match[0];
-      if (!/[\uAC00-\uD7A3]/u.test(original)) continue;
-      const reading = romanizer.convert(original);
-      if (!reading) continue;
-      tokens.push({
-        start: match.index,
-        end: match.index + original.length,
-        original,
-        reading,
-        latin: reading,
-        uncertain: false,
-      });
-    }
-    return tokens;
+    return mapKoreanWords(source, (word) => romanizer.convert(word));
   },
 };
 

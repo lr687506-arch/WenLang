@@ -220,7 +220,7 @@ export function mapKoreanWords(
   let match: RegExpExecArray | null;
   while ((match = words.exec(source)) !== null) {
     const original = match[0];
-    if (!/[\\uAC00-\\uD7A3]/u.test(original)) continue;
+    if (!/[\uAC00-\uD7A3]/u.test(original)) continue;
     const reading = romanize(original);
     if (!reading) continue;
     tokens.push({

@@ -26,8 +26,9 @@ function testJapaneseOffsetsAndReadings() {
     { surface_form: '。', reading: '。' },
   ], { toRomaji: (value) => `romaji:${value}` });
 
-  assert.deepEqual(tokens.map((token) => token.reading), ['わたし', 'は', 'がっこう', 'え', 'いきます', '。']);
+  assert.deepEqual(tokens.map((token) => token.reading), ['わたし', 'がっこう', 'え', 'いきます']);
   assert.equal(tokens[0].latin, 'romaji:わたし');
+  assert.equal(tokens.length, 4, 'kana and punctuation that need no reading should not receive redundant ruby');
   assertValidOffsets(source, tokens);
 }
 

@@ -25,10 +25,10 @@ export function PhoneticText({ text, tokens, mode, className }: PhoneticTextProp
     if (token.start < cursor || text.slice(token.start, token.end) !== token.original) return;
     if (token.start > cursor) parts.push(text.slice(cursor, token.start));
 
-    const annotation = mode === 'romaji'
-      ? token.latin
-      : mode === 'furigana' || mode === 'pinyin' || mode === 'romanization'
-        ? (token.reading || token.latin)
+    const annotation = mode === 'furigana' || mode === 'pinyin'
+      ? (token.reading || token.latin)
+      : mode === 'romaji' || mode === 'romanization'
+        ? (token.latin || token.reading)
         : undefined;
 
     if (annotation && !token.uncertain) {
@@ -36,7 +36,7 @@ export function PhoneticText({ text, tokens, mode, className }: PhoneticTextProp
         <ruby key={`phonetic-${index}-${token.start}`} className="wenlang-phonetic-ruby">
           {token.original}
           <rp>(</rp>
-          <rt lang={mode === 'pinyin' ? 'zh-Latn-pinyin' : mode === 'romaji' || mode === 'furigana' ? 'ja-Latn' : 'ko-Latn'}>
+          <rt lang={mode === 'pinyin' ? 'zh-Latn-pinyin' : mode === 'furigana' ? 'ja' : mode === 'romaji' ? 'ja-Latn' : 'ko-Latn'}>
             {annotation}
           </rt>
           <rp>)</rp>

@@ -5,7 +5,6 @@ import os
 import re
 import tempfile
 import threading
-import unicodedata
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -16,6 +15,8 @@ import whisperx
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
+
+from app.offsets import find_source_span, to_utf16_index
 
 MAX_AUDIO_BYTES = int(os.getenv("MAX_AUDIO_BYTES", str(50 * 1024 * 1024)))
 MAX_TEXT_CHARS = 20_000
@@ -97,49 +98,6 @@ def _get_alignment_model(language: str) -> tuple[Any, Any, str]:
     return cached[0], cached[1], device
 
 
-def _normalized_with_offsets(text: str) -> tuple[str, list[int]]:
-    normalized: list[str] = []
-    offsets: list[int] = []
-    for index, char in enumerate(text):
-        for item in unicodedata.normalize("NFKC", char).casefold():
-            if item.isspace():
-                continue
-            normalized.append(item)
-            offsets.append(index)
-    return "".join(normalized), offsets
-
-
-def _find_source_span(source: str, token: str, cursor: int) -> tuple[int, int] | None:
-    token = token.strip()
-    if not token:
-        return None
-
-    exact = source.find(token, cursor)
-    if exact >= 0:
-        return exact, exact + len(token)
-
-    normalized_source, source_offsets = _normalized_with_offsets(source)
-    normalized_token, _ = _normalized_with_offsets(token)
-    if not normalized_token:
-        return None
-
-    # Start at the first normalized source character at or after the cursor.
-    normalized_cursor = next(
-        (i for i, source_index in enumerate(source_offsets) if source_index >= cursor),
-        len(source_offsets),
-    )
-    found = normalized_source.find(normalized_token, normalized_cursor)
-    if found < 0:
-        return None
-    start = source_offsets[found]
-    end = source_offsets[found + len(normalized_token) - 1] + 1
-    return start, end
-
-
-def _to_utf16_index(value: int, source: str) -> int:
-    return len(source[:value].encode("utf-16-le")) // 2
-
-
 def _align_file(audio_path: str, source_text: str, language: str) -> list[dict[str, Any]]:
     audio = whisperx.load_audio(audio_path)
     duration = float(len(audio)) / 16_000
@@ -171,7 +129,7 @@ def _align_file(audio_path: str, source_text: str, language: str) -> list[dict[s
             end = float(end)
             if not np.isfinite(start) or not np.isfinite(end) or start < 0 or end <= start:
                 continue
-            span = _find_source_span(source_text, word, cursor)
+            span = find_source_span(source_text, word, cursor)
             if span is None:
                 # Do not fabricate offsets: the Edge Function validates these
                 # and will reject incomplete or mismatched alignment results.
@@ -183,9 +141,9 @@ def _align_file(audio_path: str, source_text: str, language: str) -> list[dict[s
                 "word": source_text[start_index:end_index],
                 "start": start,
                 "end": end,
-                "start_index": _to_utf16_index(start_index, source_text),
-                "end_index": _to_utf16_index(end_index, source_text),
-                "paragraph_index": len(re.findall(r"\\n+", source_text[:start_index])),
+                "start_index": to_utf16_index(start_index, source_text),
+                "end_index": to_utf16_index(end_index, source_text),
+                "paragraph_index": len(re.findall(r"\n+", source_text[:start_index])),
             })
             cursor = end_index
             previous_start = start

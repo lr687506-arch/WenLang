@@ -152,7 +152,7 @@ export function mapMandarinRuns(
   toPinyin: (text: string) => string[]
 ): PhoneticToken[] {
   const tokens: PhoneticToken[] = [];
-  const runs = /\\p{Script=Han}+/gu;
+  const runs = /\p{Script=Han}+/gu;
   let match: RegExpExecArray | null;
   while ((match = runs.exec(source)) !== null) {
     const characters = Array.from(match[0]);
@@ -212,7 +212,7 @@ export function mapKoreanWords(
   romanize: (word: string) => string
 ): PhoneticToken[] {
   const tokens: PhoneticToken[] = [];
-  const words = /\\S+/gu;
+  const words = /\S+/gu;
   let match: RegExpExecArray | null;
   while ((match = words.exec(source)) !== null) {
     const original = match[0];
